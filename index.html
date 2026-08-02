@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Address Photo → Map Location</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --ink:#1c2b3a;
+    --ink-soft:#5b6b7a;
+    --paper:#eef3f7;
+    --line-strong:#aebfcc;
+    --amber:#c8842a;
+    --amber-dark:#9a6416;
+    --card:#ffffff;
+    --ok:#2f7d4f;
+    --err:#b3413a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0;}
+  body{
+    font-family:'Segoe UI', Arial, sans-serif;
+    background:var(--paper);
+    color:var(--ink);
+    min-height:100vh;
+    padding:14px 12px 50px;
+  }
+  .wrap{max-width:480px; margin:0 auto;}
+
+  header{margin-bottom:16px;}
+  header h1{font-size:19px; margin:0 0 2px;}
+  header h1 .accent{color:var(--amber-dark);}
+  header .sub{font-size:11.5px; color:var(--ink-soft);}
+
+  .card{
+    background:var(--card); border:1.5px solid var(--line-strong); border-radius:10px;
+    padding:14px 16px; margin-bottom:14px;
+  }
+  .card h2{font-size:13.5px; text-transform:uppercase; letter-spacing:0.5px; margin:0 0 10px;}
+  .card .hint{font-size:11.5px; color:var(--ink-soft); margin:-4px 0 10px; line-height:1.5;}
+
+  /* API key banner */
+  .apikey-banner .ak-provider{
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:8px 0; border-top:1px dashed #b9d4ba;
+  }
+  .apikey-banner .ak-provider:first-child{border-top:none; padding-top:0;}
+  .apikey-banner .ak-provider-name{min-width:150px; font-weight:600; font-size:13px; flex-shrink:0;}
+  .apikey-banner input[type="password"]{
+    font-family:monospace; font-size:13px;
+    padding:8px 10px; border-radius:5px; border:1.5px solid var(--line-strong);
+    min-width:0; flex:1;
+  }
+  .apikey-banner button{
+    font-size:12.5px; font-weight:600;
+    border-radius:5px; padding:8px 12px; cursor:pointer; border:1.5px solid var(--amber-dark);
+    background:var(--amber); color:#fff; flex-shrink:0;
+  }
+  .apikey-banner .ak-status{font-size:11.5px; color:var(--ink-soft); width:100%; font-weight:600; padding:3px 0;}
+  .apikey-banner .ak-status.ak-status-on{color:var(--ok);}
+  .apikey-banner .ak-status.ak-status-off{color:var(--amber-dark);}
+  .apikey-banner .ak-status.ak-status-empty{color:var(--ink-soft);}
+  .apikey-banner a{color:var(--amber-dark); font-weight:600;}
+  .apikey-banner .ak-links{display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:10px; font-size:11.5px;}
+  .ak-switch{position:relative; display:inline-block; width:40px; height:22px; flex-shrink:0;}
+  .ak-switch input{opacity:0; width:0; height:0; position:absolute;}
+  .ak-switch .slider{position:absolute; inset:0; cursor:pointer; background:#c7c7c7; border-radius:22px; transition:background .15s;}
+  .ak-switch .slider::before{content:""; position:absolute; height:16px; width:16px; left:3px; bottom:3px; background:#fff; border-radius:50%; transition:transform .15s;}
+  .ak-switch input:checked + .slider{background:var(--amber-dark);}
+  .ak-switch input:checked + .slider::before{transform:translateX(18px);}
+
+  .photo-actions{display:flex; gap:10px; flex-wrap:wrap;}
+  .photo-actions label.btn, button{
+    font-family:inherit; font-size:14px; font-weight:700; cursor:pointer;
+    border-radius:8px; padding:13px 16px; border:1.5px solid var(--amber-dark);
+    background:var(--amber); color:#fff; text-align:center; flex:1; min-width:130px;
+  }
+  .photo-actions label.btn:active, button:active{background:var(--amber-dark);}
+  button.ghost{background:transparent; color:var(--ink); border-color:var(--line-strong);}
+  button:disabled{opacity:0.5;}
+  input[type="file"]{display:none;}
+
+  #photoPreview{
+    display:none; width:100%; border-radius:8px; margin-top:12px; border:1.5px solid var(--line-strong);
+  }
+
+  textarea{
+    width:100%; font-family:inherit; font-size:14px; padding:10px 12px;
+    border-radius:6px; border:1.5px solid var(--line-strong); resize:vertical; min-height:80px;
+    margin-top:10px;
+  }
+
+  .hindi-box{
+    margin-top:10px; padding:10px 12px; background:var(--paper); border-radius:6px;
+    border-left:3px solid var(--amber);
+  }
+  .hindi-label{font-size:11px; font-weight:700; color:var(--amber-dark); margin-bottom:4px; text-transform:uppercase;}
+  #hindiText{font-size:13.5px; line-height:1.5;}
+
+  #mapBox{
+    width:100%; height:280px; border-radius:8px; margin-top:12px; border:1.5px solid var(--line-strong);
+    display:none;
+  }
+
+  .result-line{font-size:13px; margin-top:8px; line-height:1.5;}
+  .result-line b{color:var(--ink);}
+
+  .msg{font-size:13px; margin-top:10px; line-height:1.5;}
+  .msg.ok{color:var(--ok); font-weight:600;}
+  .msg.err{color:var(--err); font-weight:600;}
+
+  .progress-log{margin-top:8px; display:flex; flex-direction:column; gap:4px;}
+  .progress-log .log-line{font-size:12px; padding:6px 9px; border-radius:5px; background:var(--paper);}
+  .progress-log .log-line.progress{color:var(--ink-soft);}
+  .progress-log .log-line.ok{color:var(--ok); background:#e9f4ec; font-weight:600;}
+  .progress-log .log-line.err{color:var(--err); background:#fbeceb;}
+
+  .candidate-list{margin-top:10px; display:flex; flex-direction:column; gap:8px;}
+  .candidate{
+    border:1.5px solid var(--line-strong); border-radius:6px; padding:10px 12px; font-size:12.5px;
+    cursor:pointer; background:#fff;
+  }
+  .candidate:active{background:var(--paper);}
+
+  .open-link{
+    display:inline-block; margin-top:10px; font-size:13px; font-weight:700;
+    color:var(--amber-dark); text-decoration:none;
+  }
+
+  /* Vehicle toggle */
+  .vehicle-toggle{display:flex; gap:8px; margin-top:12px;}
+  .veh-btn{
+    flex:1; font-size:13px; font-weight:700; padding:10px 8px; border-radius:8px;
+    border:1.5px solid var(--line-strong); background:#fff; color:var(--ink); cursor:pointer;
+  }
+  .veh-btn.active{background:var(--amber); border-color:var(--amber-dark); color:#fff;}
+
+  /* Route options */
+  .route-options{display:flex; flex-direction:column; gap:8px; margin-top:12px;}
+  .route-opt{
+    border:1.5px solid var(--line-strong); border-radius:8px; padding:10px 12px;
+    font-size:13px; cursor:pointer; background:#fff;
+  }
+  .route-opt.selected{border-color:var(--amber-dark); background:#fdf3e3;}
+  .route-opt .route-opt-title{font-weight:700; margin-bottom:2px;}
+  .route-opt .route-opt-meta{color:var(--ink-soft); font-size:12px;}
+
+  /* Turn-by-turn */
+  .turn-list{margin-top:14px;}
+  .turn-list ol{list-style:none; margin:0; padding:0; counter-reset:turn;}
+  .turn-list li{
+    counter-increment:turn;
+    display:flex; gap:10px; padding:9px 0; font-size:13px; border-top:1px solid #e2e8ee;
+  }
+  .turn-list li:first-child{border-top:none;}
+  .turn-list li::before{
+    content:counter(turn);
+    flex-shrink:0; width:22px; height:22px; border-radius:50%; background:var(--paper);
+    border:1.5px solid var(--line-strong); display:flex; align-items:center; justify-content:center;
+    font-size:11px; font-weight:700; color:var(--ink-soft);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Address Photo → <span class="accent">Map</span></h1>
+    <div class="sub">Photo se address padho, seedha map par location dekho</div>
+  </header>
+
+  <!-- API KEYS -->
+  <div class="card">
+    <h2>1. Photo-Reading Keys</h2>
+    <div class="hint">Kam se kam ek key + uska switch ON hona zaroori hai</div>
+    <div class="apikey-banner" id="apikeyBanner">
+      <div class="ak-provider" data-provider="gemini">
+        <span class="ak-provider-name">Google Gemini</span>
+        <input type="password" class="ak-key-input" id="apiKeyInput-gemini" placeholder="AIza...">
+        <button type="button" class="ak-save-btn" data-provider="gemini">Save</button>
+        <span class="ak-status" id="apiKeyStatus-gemini"></span>
+        <label class="ak-switch"><input type="checkbox" class="ak-toggle" id="apiKeyToggle-gemini"><span class="slider"></span></label>
+      </div>
+      <div class="ak-provider" data-provider="groq">
+        <span class="ak-provider-name">Groq</span>
+        <input type="password" class="ak-key-input" id="apiKeyInput-groq" placeholder="gsk_...">
+        <button type="button" class="ak-save-btn" data-provider="groq">Save</button>
+        <span class="ak-status" id="apiKeyStatus-groq"></span>
+        <label class="ak-switch"><input type="checkbox" class="ak-toggle" id="apiKeyToggle-groq"><span class="slider"></span></label>
+      </div>
+      <div class="ak-provider" data-provider="openrouter">
+        <span class="ak-provider-name">OpenRouter</span>
+        <input type="password" class="ak-key-input" id="apiKeyInput-openrouter" placeholder="sk-or-...">
+        <button type="button" class="ak-save-btn" data-provider="openrouter">Save</button>
+        <span class="ak-status" id="apiKeyStatus-openrouter"></span>
+        <label class="ak-switch"><input type="checkbox" class="ak-toggle" id="apiKeyToggle-openrouter"><span class="slider"></span></label>
+      </div>
+      <div class="ak-provider" data-provider="mistral">
+        <span class="ak-provider-name">Mistral</span>
+        <input type="password" class="ak-key-input" id="apiKeyInput-mistral" placeholder="key">
+        <button type="button" class="ak-save-btn" data-provider="mistral">Save</button>
+        <span class="ak-status" id="apiKeyStatus-mistral"></span>
+        <label class="ak-switch"><input type="checkbox" class="ak-toggle" id="apiKeyToggle-mistral"><span class="slider"></span></label>
+      </div>
+      <div class="ak-provider" data-provider="together">
+        <span class="ak-provider-name">Together AI</span>
+        <input type="password" class="ak-key-input" id="apiKeyInput-together" placeholder="key">
+        <button type="button" class="ak-save-btn" data-provider="together">Save</button>
+        <span class="ak-status" id="apiKeyStatus-together"></span>
+        <label class="ak-switch"><input type="checkbox" class="ak-toggle" id="apiKeyToggle-together"><span class="slider"></span></label>
+      </div>
+      <div class="ak-links">
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini →</a>
+        <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq →</a>
+        <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter →</a>
+        <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener">Mistral →</a>
+        <a href="https://api.together.ai/settings/api-keys" target="_blank" rel="noopener">Together →</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHOTO -->
+  <div class="card">
+    <h2>2. Address Photo</h2>
+    <div class="photo-actions">
+      <label class="btn" for="cameraInput">📷 Camera se khींचो</label>
+      <label class="btn ghost" for="galleryInput">🖼 Gallery se चुनो</label>
+    </div>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+    <input type="file" id="galleryInput" accept="image/*">
+    <img id="photoPreview" alt="address photo">
+    <button type="button" id="readBtn" style="margin-top:12px; width:100%;" disabled>Address Padho</button>
+    <div class="msg" id="readMsg"></div>
+    <div class="progress-log" id="readProgressLog"></div>
+  </div>
+
+  <!-- EXTRACTED ADDRESS -->
+  <div class="card" id="addressCard" style="display:none;">
+    <h2>3. Address (check/fix kar lo)</h2>
+    <textarea id="addressText" placeholder="Address yahan aayega..."></textarea>
+    <div class="hindi-box" id="hindiBox" style="display:none;">
+      <div class="hindi-label">हिंदी अनुवाद:</div>
+      <div id="hindiText"></div>
+    </div>
+    <button type="button" id="findBtn" style="margin-top:10px; width:100%;">📍 Map par Dhundo</button>
+    <div class="msg" id="findMsg"></div>
+    <div class="candidate-list" id="candidateList"></div>
+  </div>
+
+  <!-- MAP -->
+  <div class="card" id="mapCard" style="display:none;">
+    <h2>4. Location</h2>
+    <div id="mapBox"></div>
+    <div class="result-line" id="resultLine"></div>
+    <a href="#" target="_blank" rel="noopener" class="open-link" id="openMapsLink" style="display:none;">Google Maps me kholo →</a>
+  </div>
+
+  <!-- CURRENT LOCATION + ROUTE -->
+  <div class="card" id="routeCard" style="display:none;">
+    <h2>5. Current Location se Route</h2>
+    <button type="button" id="getLocationBtn" style="width:100%;">📍 Mera Current Location Lo</button>
+    <div class="msg" id="locationMsg"></div>
+
+    <div class="vehicle-toggle" id="vehicleToggle" style="display:none;">
+      <button type="button" class="veh-btn active" data-veh="car">🚗 Four-Wheeler</button>
+      <button type="button" class="veh-btn" data-veh="bike">🏍 Two-Wheeler</button>
+    </div>
+    <div class="hint" id="vehicleHint" style="display:none;">
+      Free routing service me alag "two-wheeler" profile nahi hota — dono ke liye car-jaisa route milega.
+    </div>
+
+    <button type="button" id="showRouteBtn" style="width:100%; margin-top:10px; display:none;">🛣 Route Dikhao (2-3 options)</button>
+    <div class="msg" id="routeMsg"></div>
+
+    <div class="route-options" id="routeOptions"></div>
+    <div class="turn-list" id="turnList"></div>
+  </div>
+
+</div>
+
+<script>
+// ---------- Provider config (5-provider fallback, same pattern) ----------
+const PROVIDERS = [
+  { id:'gemini', label:'Google Gemini', type:'gemini',
+    endpoint:'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', model:'gemini-2.5-flash' },
+  { id:'groq', label:'Groq', type:'openai',
+    endpoint:'https://api.groq.com/openai/v1/chat/completions', model:'meta-llama/llama-4-scout-17b-16e-instruct' },
+  { id:'openrouter', label:'OpenRouter', type:'openai',
+    endpoint:'https://openrouter.ai/api/v1/chat/completions', model:'google/gemini-2.0-flash-exp:free' },
+  { id:'mistral', label:'Mistral', type:'openai',
+    endpoint:'https://api.mistral.ai/v1/chat/completions', model:'pixtral-12b-2409' },
+  { id:'together', label:'Together AI', type:'openai',
+    endpoint:'https://api.together.xyz/v1/chat/completions', model:'meta-llama/Llama-Vision-Free' }
+];
+
+function providerKeyStorage(id){ return 'addrLocatorApiKey_' + id; }
+function providerToggleStorage(id){ return 'addrLocatorApiToggle_' + id; }
+function getProviderApiKey(id){ try{ return localStorage.getItem(providerKeyStorage(id)) || ""; }catch(e){ return ""; } }
+function setProviderApiKey(id, key){ try{ localStorage.setItem(providerKeyStorage(id), key); }catch(e){} }
+function isProviderEnabled(id){ try{ const v = localStorage.getItem(providerToggleStorage(id)); return v === null ? true : v === '1'; }catch(e){ return true; } }
+function setProviderEnabled(id, enabled){ try{ localStorage.setItem(providerToggleStorage(id), enabled ? '1' : '0'); }catch(e){} }
+
+function renderKeyStatus(provider){
+  const status = document.getElementById('apiKeyStatus-' + provider.id);
+  const hasKey = !!getProviderApiKey(provider.id);
+  const enabled = isProviderEnabled(provider.id);
+  status.className = 'ak-status';
+  if(!hasKey){
+    status.textContent = '⭕ Key nahi bhari · Save nahi hua';
+    status.classList.add('ak-status-empty');
+  }else if(!enabled){
+    status.textContent = '💾 Saved · ⏸ OFF (use nahi hoga)';
+    status.classList.add('ak-status-off');
+  }else{
+    status.textContent = '✅ Saved · ON (use hoga)';
+    status.classList.add('ak-status-on');
+  }
+}
+
+function initApiKeyBanner(){
+  PROVIDERS.forEach(provider => {
+    const input = document.getElementById('apiKeyInput-' + provider.id);
+    const saveBtn = document.querySelector('.ak-save-btn[data-provider="' + provider.id + '"]');
+    const toggle = document.getElementById('apiKeyToggle-' + provider.id);
+    if(!input || !saveBtn || !toggle) return;
+    const existing = getProviderApiKey(provider.id);
+    if(existing) input.value = existing;
+    toggle.checked = isProviderEnabled(provider.id);
+    renderKeyStatus(provider);
+    saveBtn.addEventListener('click', () => {
+      const val = input.value.trim();
+      setProviderApiKey(provider.id, val);
+      renderKeyStatus(provider);
+    });
+    toggle.addEventListener('change', () => {
+      setProviderEnabled(provider.id, toggle.checked);
+      renderKeyStatus(provider);
+    });
+  });
+}
+initApiKeyBanner();
+
+function parseModelJsonReply(text){
+  const clean = (text || '').replace(/```json|```/g, '').trim();
+  try{ return JSON.parse(clean); }
+  catch(e){
+    const match = clean.match(/\{[\s\S]*\}/);
+    if(match){ try{ return JSON.parse(match[0]); }catch(e2){} }
+    throw new Error('PARSE_ERROR: ' + clean.slice(0,150));
+  }
+}
+
+const ADDRESS_PROMPT = `Look at this photo, which shows a postal address written or printed somewhere (envelope, signboard, note, shop, delivery slip, etc). Read the full address text exactly as it appears, in whatever language/script it is written (Hindi, English, Tamil, or any other Indian language) — house/shop number, street, area, city, state, pincode, whatever is visible.
+
+Then also provide a Hindi (Devanagari) translation/transliteration of that same address, so a Hindi reader can understand it.
+
+Respond with ONLY raw JSON, no markdown fences, no extra commentary, in exactly this shape:
+{"address":"original address text exactly as seen, in its original language/script","address_hindi":"same address translated/written in Hindi"}
+
+If no address text is visible, respond with {"address":"","address_hindi":""}`;
+
+async function callGeminiProvider(provider, base64, promptText){
+  const apiKey = getProviderApiKey(provider.id);
+  let response;
+  try{
+    response = await fetch(`${provider.endpoint}?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [
+          { inline_data: { mime_type: 'image/jpeg', data: base64 } },
+          { text: promptText }
+        ]}],
+        generationConfig: { temperature: 0.1 }
+      })
+    });
+  }catch(networkErr){ throw new Error('NETWORK: ' + (networkErr && networkErr.message ? networkErr.message : 'fetch failed')); }
+  if(!response.ok){
+    let bodyText = ''; try{ bodyText = await response.text(); }catch(e){}
+    throw new Error(`API_${response.status}: ${bodyText.slice(0,200)}`);
+  }
+  const data = await response.json();
+  if(data && data.error) throw new Error('API_ERROR: ' + (data.error.message || JSON.stringify(data.error)));
+  const text = ((data.candidates || [])[0] || {}).content
+    ? (data.candidates[0].content.parts || []).map(p => p.text || '').join('') : '';
+  return parseModelJsonReply(text);
+}
+
+async function callOpenAICompatibleProvider(provider, base64, promptText){
+  const apiKey = getProviderApiKey(provider.id);
+  let response;
+  try{
+    response = await fetch(provider.endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + apiKey },
+      body: JSON.stringify({
+        model: provider.model, temperature: 0.1,
+        messages: [{ role: "user", content: [
+          { type: "text", text: promptText },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } }
+        ]}]
+      })
+    });
+  }catch(networkErr){ throw new Error('NETWORK: ' + (networkErr && networkErr.message ? networkErr.message : 'fetch failed')); }
+  if(!response.ok){
+    let bodyText = ''; try{ bodyText = await response.text(); }catch(e){}
+    throw new Error(`API_${response.status}: ${bodyText.slice(0,200)}`);
+  }
+  const data = await response.json();
+  if(data && data.error) throw new Error('API_ERROR: ' + (data.error.message || JSON.stringify(data.error)));
+  const text = ((((data.choices || [])[0] || {}).message || {}).content) || '';
+  return parseModelJsonReply(text);
+}
+
+async function readAddressFromImage(base64, onProgress){
+  const activeProviders = PROVIDERS.filter(p => isProviderEnabled(p.id) && getProviderApiKey(p.id));
+  if(activeProviders.length === 0){
+    throw new Error('NO_KEY: Upar kam se kam ek API key daalkar Save dabayein aur switch ON rakhein');
+  }
+  const errors = [];
+  for(const provider of activeProviders){
+    if(onProgress) onProgress('⏳ ' + provider.label + ' try ho raha hai...', 'progress');
+    try{
+      const result = provider.type === 'gemini'
+        ? await callGeminiProvider(provider, base64, ADDRESS_PROMPT)
+        : await callOpenAICompatibleProvider(provider, base64, ADDRESS_PROMPT);
+      if(result && typeof result.address === 'string'){
+        if(onProgress) onProgress('✅ ' + provider.label + ' se successfully mil gaya', 'ok');
+        return { address: result.address, addressHindi: result.address_hindi || '' };
+      }
+      throw new Error('BAD_SHAPE: response samajh nahi aaya');
+    }catch(err){
+      const errText = (err && err.message) || 'failed';
+      errors.push(provider.label + ': ' + errText);
+      if(onProgress) onProgress('❌ ' + provider.label + ' fail hua: ' + errText, 'err');
+    }
+  }
+  throw new Error('ALL_FAILED: ' + errors.join(' | '));
+}
+
+// ---------- Photo capture / selection ----------
+let selectedBase64 = null;
+
+function handleFile(file){
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const preview = document.getElementById('photoPreview');
+    preview.src = reader.result;
+    preview.style.display = 'block';
+    selectedBase64 = reader.result.split(',')[1];
+    document.getElementById('readBtn').disabled = false;
+    document.getElementById('readMsg').textContent = '';
+  };
+  reader.readAsDataURL(file);
+}
+document.getElementById('cameraInput').addEventListener('change', (e) => handleFile(e.target.files[0]));
+document.getElementById('galleryInput').addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+function showMsg(elId, text, isErr){
+  const el = document.getElementById(elId);
+  el.textContent = text;
+  el.className = 'msg ' + (isErr ? 'err' : 'ok');
+}
+
+document.getElementById('readBtn').addEventListener('click', async () => {
+  if(!selectedBase64) return;
+  const btn = document.getElementById('readBtn');
+  const logBox = document.getElementById('readProgressLog');
+  btn.disabled = true;
+  logBox.innerHTML = '';
+  showMsg('readMsg', '⏳ Shuru ho raha hai...', false);
+
+  function logLine(text, kind){
+    const div = document.createElement('div');
+    div.className = 'log-line ' + kind;
+    div.textContent = text;
+    logBox.appendChild(div);
+  }
+
+  try{
+    const result = await readAddressFromImage(selectedBase64, logLine);
+    if(!result.address){
+      showMsg('readMsg', '⚠️ Is photo me koi address nahi mila — dusri photo try karo', true);
+    }else{
+      document.getElementById('addressText').value = result.address;
+      const hindiBox = document.getElementById('hindiBox');
+      if(result.addressHindi && result.addressHindi.trim()){
+        document.getElementById('hindiText').textContent = result.addressHindi;
+        hindiBox.style.display = 'block';
+      }else{
+        hindiBox.style.display = 'none';
+      }
+      document.getElementById('addressCard').style.display = 'block';
+      showMsg('readMsg', '✅ Address mil gaya — kaam ho gaya, neeche check kar lo', false);
+    }
+  }catch(err){
+    const m = err.message || '';
+    let friendly = '❌ Address padhne me error aaya, dubara try karo';
+    if(/NO_KEY/.test(m)) friendly = '⚠️ Upar kam se kam ek API key daalkar Save dabayein aur switch ON rakhein';
+    else if(/NETWORK/.test(m)) friendly = '❌ Internet connection check karo';
+    else if(/ALL_FAILED/.test(m)) friendly = '❌ Sab ON APIs fail ho gayin — upar log me exact wajah dekho';
+    showMsg('readMsg', friendly, true);
+  }finally{
+    btn.disabled = false;
+  }
+});
+
+// ---------- Geocoding (OpenStreetMap Nominatim, free, no key) ----------
+let map = null;
+let marker = null;
+
+function ensureMap(){
+  if(map) return map;
+  document.getElementById('mapBox').style.display = 'block';
+  map = L.map('mapBox').setView([20.5937, 78.9629], 5); // default: India
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors',
+    maxZoom: 19
+  }).addTo(map);
+  return map;
+}
+
+let destLat = null, destLon = null;
+
+function showOnMap(lat, lon, label){
+  ensureMap();
+  document.getElementById('mapCard').style.display = 'block';
+  map.setView([lat, lon], 16);
+  if(marker) map.removeLayer(marker);
+  marker = L.marker([lat, lon]).addTo(map);
+  if(label) marker.bindPopup(label).openPopup();
+  setTimeout(() => map.invalidateSize(), 200);
+
+  document.getElementById('resultLine').innerHTML =
+    '<b>Coordinates:</b> ' + lat.toFixed(6) + ', ' + lon.toFixed(6);
+  const link = document.getElementById('openMapsLink');
+  link.href = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+  link.style.display = 'inline-block';
+
+  document.getElementById('mapCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  destLat = lat; destLon = lon;
+  document.getElementById('routeCard').style.display = 'block';
+}
+
+document.getElementById('findBtn').addEventListener('click', async () => {
+  const query = document.getElementById('addressText').value.trim();
+  const candidateList = document.getElementById('candidateList');
+  candidateList.innerHTML = '';
+  if(!query){
+    showMsg('findMsg', '⚠️ Pehle address likho ya check kar lo', true);
+    return;
+  }
+  showMsg('findMsg', '⏳ Map par dhoond rahe hain...', false);
+  try{
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=' + encodeURIComponent(query);
+    const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if(!resp.ok) throw new Error('HTTP_' + resp.status);
+    const results = await resp.json();
+
+    if(!results || results.length === 0){
+      showMsg('findMsg', '❌ Ye address map par nahi mila — text thoda simple/clear karke dubara try karo', true);
+      return;
+    }
+
+    if(results.length === 1){
+      showMsg('findMsg', '✅ Location mil gayi — kaam ho gaya', false);
+      showOnMap(parseFloat(results[0].lat), parseFloat(results[0].lon), results[0].display_name);
+    }else{
+      showMsg('findMsg', '⏳ ' + results.length + ' matches mile — sahi wala choose karo:', false);
+      results.forEach(r => {
+        const div = document.createElement('div');
+        div.className = 'candidate';
+        div.textContent = r.display_name;
+        div.addEventListener('click', () => {
+          showOnMap(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
+          showMsg('findMsg', '✅ Location select ho gayi', false);
+        });
+        candidateList.appendChild(div);
+      });
+    }
+  }catch(err){
+    showMsg('findMsg', '❌ Map search me error: ' + (err.message || err), true);
+  }
+});
+
+// ---------- Current location ----------
+let currentLat = null, currentLon = null;
+let currentLocationMarker = null;
+let selectedVehicle = 'car';
+
+document.getElementById('getLocationBtn').addEventListener('click', () => {
+  if(!navigator.geolocation){
+    showMsg('locationMsg', '❌ Ye phone/browser location support nahi karta', true);
+    return;
+  }
+  showMsg('locationMsg', '⏳ Location le rahe hain...', false);
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      currentLat = pos.coords.latitude;
+      currentLon = pos.coords.longitude;
+      showMsg('locationMsg', '✅ Current location mil gayi (' + currentLat.toFixed(5) + ', ' + currentLon.toFixed(5) + ')', false);
+
+      ensureMap();
+      if(currentLocationMarker) map.removeLayer(currentLocationMarker);
+      currentLocationMarker = L.circleMarker([currentLat, currentLon], {
+        radius: 8, color: '#2f7d4f', fillColor: '#2f7d4f', fillOpacity: 0.9
+      }).addTo(map).bindPopup('आपका current location');
+
+      document.getElementById('vehicleToggle').style.display = 'flex';
+      document.getElementById('vehicleHint').style.display = 'block';
+      document.getElementById('showRouteBtn').style.display = 'block';
+    },
+    (err) => {
+      let msg = '❌ Location nahi mil paayi';
+      if(err.code === 1) msg = '❌ Location permission allow nahi ki gayi — phone settings me allow karo';
+      else if(err.code === 2) msg = '❌ Location detect nahi ho payi — GPS/network check karo';
+      else if(err.code === 3) msg = '❌ Location lene me zyada time lag gaya, dubara try karo';
+      showMsg('locationMsg', msg, true);
+    },
+    { enableHighAccuracy: true, timeout: 15000 }
+  );
+});
+
+document.querySelectorAll('.veh-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.veh-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedVehicle = btn.dataset.veh;
+  });
+});
+
+// ---------- Route (OSRM, free, no key) ----------
+let routeLayers = [];
+let routeData = [];
+
+function clearRoutes(){
+  routeLayers.forEach(l => map.removeLayer(l));
+  routeLayers = [];
+  routeData = [];
+  document.getElementById('routeOptions').innerHTML = '';
+  document.getElementById('turnList').innerHTML = '';
+}
+
+function maneuverToHindi(step){
+  const type = step.maneuver.type;
+  const modifier = step.maneuver.modifier;
+  const roadName = step.name || '';
+  const distText = step.distance >= 1000 ? (step.distance/1000).toFixed(1) + ' km' : Math.round(step.distance) + ' m';
+  const roadPart = roadName ? (' — ' + roadName + ' पर') : '';
+
+  const modifierHindi = {
+    'uturn':'U-turn लो', 'sharp right':'तेज़ right मुड़ो', 'right':'right मुड़ो',
+    'slight right':'हल्का right लो', 'straight':'सीधा जाओ', 'slight left':'हल्का left लो',
+    'left':'left मुड़ो', 'sharp left':'तेज़ left मुड़ो'
+  };
+
+  if(type === 'depart') return `${distText} सीधा चलो${roadPart}`;
+  if(type === 'arrive') return 'मंज़िल आ गई — यहाँ पहुँच गए 🏁';
+  if(type === 'roundabout' || type === 'rotary'){
+    const exitNum = step.maneuver.exit;
+    return `Roundabout लो${exitNum ? ', ' + exitNum + 'वां exit लो' : ''}${roadPart}`;
+  }
+  if(type === 'continue' || type === 'new name') return `${distText} सीधा चलते रहो${roadPart}`;
+  if(modifier && modifierHindi[modifier]) return `${distText} बाद ${modifierHindi[modifier]}${roadPart}`;
+  return `${distText} आगे चलो${roadPart}`;
+}
+
+function formatDuration(seconds){
+  const min = Math.round(seconds / 60);
+  if(min < 60) return min + ' min';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h + ' h ' + (m ? m + ' min' : '');
+}
+function formatDistance(meters){
+  return meters >= 1000 ? (meters/1000).toFixed(1) + ' km' : Math.round(meters) + ' m';
+}
+
+function selectRoute(index){
+  routeLayers.forEach((l, i) => {
+    l.setStyle({ color: i === index ? '#c8842a' : '#9aa7b2', weight: i === index ? 6 : 4, opacity: i === index ? 0.95 : 0.55 });
+    if(i === index) l.bringToFront();
+  });
+  document.querySelectorAll('.route-opt').forEach((el, i) => el.classList.toggle('selected', i === index));
+
+  const route = routeData[index];
+  const turnList = document.getElementById('turnList');
+  const steps = (route.legs[0] || {}).steps || [];
+  turnList.innerHTML = '<h2 style="font-size:13.5px; text-transform:uppercase; margin:14px 0 8px;">Turn-by-turn</h2><ol>' +
+    steps.map(s => '<li>' + maneuverToHindi(s) + '</li>').join('') + '</ol>';
+}
+
+document.getElementById('showRouteBtn').addEventListener('click', async () => {
+  if(currentLat === null || destLat === null){
+    showMsg('routeMsg', '⚠️ Current location aur destination dono zaroori hain', true);
+    return;
+  }
+  showMsg('routeMsg', '⏳ Route dhoond rahe hain...', false);
+  clearRoutes();
+
+  try{
+    const url = `https://router.project-osrm.org/route/v1/driving/${currentLon},${currentLat};${destLon},${destLat}?alternatives=true&steps=true&geometries=geojson&overview=full`;
+    const resp = await fetch(url);
+    if(!resp.ok) throw new Error('HTTP_' + resp.status);
+    const data = await resp.json();
+
+    if(data.code !== 'Ok' || !data.routes || data.routes.length === 0){
+      showMsg('routeMsg', '❌ Route nahi mila — is jagah free service me road data available nahi hoga', true);
+      return;
+    }
+
+    routeData = data.routes.slice(0, 3);
+    ensureMap();
+
+    const optionsDiv = document.getElementById('routeOptions');
+    routeData.forEach((route, i) => {
+      const latlngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+      const layer = L.polyline(latlngs, { color: '#9aa7b2', weight: 4, opacity: 0.55 }).addTo(map);
+      layer.on('click', () => selectRoute(i));
+      routeLayers.push(layer);
+
+      const optDiv = document.createElement('div');
+      optDiv.className = 'route-opt';
+      optDiv.innerHTML = `<div class="route-opt-title">Route ${i+1}${i===0 ? ' (fastest)' : ''}</div>
+        <div class="route-opt-meta">${formatDistance(route.distance)} · ${formatDuration(route.duration)}</div>`;
+      optDiv.addEventListener('click', () => selectRoute(i));
+      optionsDiv.appendChild(optDiv);
+    });
+
+    const allBounds = L.featureGroup(routeLayers).getBounds();
+    map.fitBounds(allBounds, { padding: [30, 30] });
+    setTimeout(() => map.invalidateSize(), 200);
+
+    selectRoute(0);
+    showMsg('routeMsg', '✅ ' + routeData.length + ' route option(s) mile — jo pasand aaye us par tap karo', false);
+    document.getElementById('routeCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }catch(err){
+    showMsg('routeMsg', '❌ Route dhoondne me error: ' + (err.message || err), true);
+  }
+});
+</script>
+</body>
+</html>
