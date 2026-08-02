@@ -511,6 +511,7 @@ document.getElementById('readBtn').addEventListener('click', async () => {
 // ---------- Geocoding (OpenStreetMap Nominatim, free, no key) ----------
 let map = null;
 let marker = null;
+let approxCircle = null;
 
 function ensureMap(){
   if(map) return map;
@@ -525,17 +526,30 @@ function ensureMap(){
 
 let destLat = null, destLon = null;
 
-function showOnMap(lat, lon, label){
+function showOnMap(lat, lon, label, isExact){
   ensureMap();
   document.getElementById('mapCard').style.display = 'block';
-  map.setView([lat, lon], 16);
+  map.setView([lat, lon], isExact ? 16 : 15);
   if(marker) map.removeLayer(marker);
+  if(approxCircle){ map.removeLayer(approxCircle); approxCircle = null; }
+
   marker = L.marker([lat, lon]).addTo(map);
-  if(label) marker.bindPopup(label).openPopup();
+  if(label) marker.bindPopup(label + (isExact ? '' : ' (approx · ~500m radius)')).openPopup();
+
+  if(!isExact){
+    approxCircle = L.circle([lat, lon], {
+      radius: 500, color: '#c8842a', fillColor: '#c8842a', fillOpacity: 0.15,
+      weight: 2, dashArray: '6 4'
+    }).addTo(map);
+  }
+
   setTimeout(() => map.invalidateSize(), 200);
 
   document.getElementById('resultLine').innerHTML =
-    '<b>Coordinates:</b> ' + lat.toFixed(6) + ', ' + lon.toFixed(6);
+    (isExact
+      ? '<b>✅ Exact location</b>'
+      : '<b>📍 Approx location (~500m radius)</b>') +
+    '<br><b>Coordinates:</b> ' + lat.toFixed(6) + ', ' + lon.toFixed(6);
   const link = document.getElementById('openMapsLink');
   link.href = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
   link.style.display = 'inline-block';
@@ -546,6 +560,42 @@ function showOnMap(lat, lon, label){
   document.getElementById('routeCard').style.display = 'block';
 }
 
+// Tries Nominatim first; if it fails/blocks (e.g. HTTP 403 from some
+// webview/app contexts) falls back to Photon — both are free, OSM-based.
+async function geocodeQuery(query){
+  try{
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=' + encodeURIComponent(query);
+    const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if(resp.ok){
+      const results = await resp.json();
+      if(results && results.length > 0){
+        return results.map(r => ({ lat: parseFloat(r.lat), lon: parseFloat(r.lon), display_name: r.display_name }));
+      }
+    }
+  }catch(e){ /* fall through to Photon */ }
+
+  try{
+    const url2 = 'https://photon.komoot.io/api/?limit=5&q=' + encodeURIComponent(query);
+    const resp2 = await fetch(url2);
+    if(resp2.ok){
+      const data = await resp2.json();
+      if(data && data.features && data.features.length > 0){
+        return data.features.map(f => {
+          const p = f.properties || {};
+          const nameParts = [p.name, p.street, p.district, p.city, p.state, p.country].filter(Boolean);
+          return {
+            lat: f.geometry.coordinates[1],
+            lon: f.geometry.coordinates[0],
+            display_name: nameParts.join(', ')
+          };
+        });
+      }
+    }
+  }catch(e){ /* nothing found */ }
+
+  return [];
+}
+
 document.getElementById('findBtn').addEventListener('click', async () => {
   const query = document.getElementById('addressText').value.trim();
   const candidateList = document.getElementById('candidateList');
@@ -554,36 +604,58 @@ document.getElementById('findBtn').addEventListener('click', async () => {
     showMsg('findMsg', '⚠️ Pehle address likho ya check kar lo', true);
     return;
   }
-  showMsg('findMsg', '⏳ Map par dhoond rahe hain...', false);
-  try{
-    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=' + encodeURIComponent(query);
-    const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
-    if(!resp.ok) throw new Error('HTTP_' + resp.status);
-    const results = await resp.json();
+  showMsg('findMsg', '⏳ Map par dhoond rahe hain (pehle exact address)...', false);
 
-    if(!results || results.length === 0){
-      showMsg('findMsg', '❌ Ye address map par nahi mila — text thoda simple/clear karke dubara try karo', true);
-      return;
+  // Comma-separated parts, most specific (name/house no.) first, broadest
+  // (city/pincode) last — e.g. "Ajay S/o Kuppan, 174, Salavankuppam,
+  // Kancheepuram, Pattipulam - 603104"
+  const parts = query.split(',').map(p => p.trim()).filter(Boolean);
+
+  let results = [];
+  let isExact = true;
+  let usedQuery = query;
+
+  // Try the full address first (exact). If nothing matches, progressively
+  // drop the most specific (leftmost) part and retry with what's left —
+  // this walks from house/street level up to area/city level (approx).
+  for(let dropCount = 0; dropCount < parts.length; dropCount++){
+    const attemptParts = parts.slice(dropCount);
+    if(attemptParts.length === 0) break;
+    const attemptQuery = attemptParts.join(', ');
+    if(dropCount > 0){
+      showMsg('findMsg', '⏳ Exact nahi mila, area level try ho raha hai: "' + attemptQuery + '"...', false);
     }
+    results = await geocodeQuery(attemptQuery);
+    if(results.length > 0){
+      isExact = (dropCount === 0);
+      usedQuery = attemptQuery;
+      break;
+    }
+  }
 
-    if(results.length === 1){
-      showMsg('findMsg', '✅ Location mil gayi — kaam ho gaya', false);
-      showOnMap(parseFloat(results[0].lat), parseFloat(results[0].lon), results[0].display_name);
-    }else{
-      showMsg('findMsg', '⏳ ' + results.length + ' matches mile — sahi wala choose karo:', false);
-      results.forEach(r => {
-        const div = document.createElement('div');
-        div.className = 'candidate';
-        div.textContent = r.display_name;
-        div.addEventListener('click', () => {
-          showOnMap(parseFloat(r.lat), parseFloat(r.lon), r.display_name);
-          showMsg('findMsg', '✅ Location select ho gayi', false);
-        });
-        candidateList.appendChild(div);
+  if(results.length === 0){
+    showMsg('findMsg', '❌ Ye address (exact ya area level, dono) map par nahi mila — text simplify karke dubara try karo', true);
+    return;
+  }
+
+  if(results.length === 1){
+    const r = results[0];
+    showMsg('findMsg', isExact
+      ? '✅ Exact location mil gayi'
+      : '📍 Exact address nahi mila — is area ka approx location mila (~500m range): "' + usedQuery + '"', false);
+    showOnMap(r.lat, r.lon, r.display_name, isExact);
+  }else{
+    showMsg('findMsg', (isExact ? '⏳ Exact — ' : '📍 Approx (~500m) — ') + results.length + ' matches mile, sahi wala choose karo:', false);
+    results.forEach(r => {
+      const div = document.createElement('div');
+      div.className = 'candidate';
+      div.textContent = r.display_name + (isExact ? '' : ' (approx)');
+      div.addEventListener('click', () => {
+        showOnMap(r.lat, r.lon, r.display_name, isExact);
+        showMsg('findMsg', (isExact ? '✅ Exact' : '📍 Approx') + ' location select ho gayi', false);
       });
-    }
-  }catch(err){
-    showMsg('findMsg', '❌ Map search me error: ' + (err.message || err), true);
+      candidateList.appendChild(div);
+    });
   }
 });
 
