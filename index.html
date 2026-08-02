@@ -552,8 +552,11 @@ function ensureMap(){
   if(map) return map;
   document.getElementById('mapBox').style.display = 'block';
   map = L.map('mapBox').setView([20.5937, 78.9629], 5); // default: India
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '© OpenStreetMap contributors',
+  // CARTO's free tile CDN is more permissive for app/webview embedding
+  // than raw tile.openstreetmap.org, which blocks many non-browser clients.
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    attribution: '© OpenStreetMap contributors © CARTO',
+    subdomains: 'abcd',
     maxZoom: 19
   }).addTo(map);
   return map;
@@ -704,31 +707,49 @@ document.getElementById('getLocationBtn').addEventListener('click', () => {
     showMsg('locationMsg', '❌ Ye phone/browser location support nahi karta', true);
     return;
   }
-  showMsg('locationMsg', '⏳ Location le rahe hain...', false);
+  showMsg('locationMsg', '⏳ Location le rahe hain (GPS)...', false);
+
+  function onSuccess(pos){
+    currentLat = pos.coords.latitude;
+    currentLon = pos.coords.longitude;
+    showMsg('locationMsg', '✅ Current location mil gayi (' + currentLat.toFixed(5) + ', ' + currentLon.toFixed(5) + ')', false);
+
+    ensureMap();
+    if(currentLocationMarker) map.removeLayer(currentLocationMarker);
+    currentLocationMarker = L.circleMarker([currentLat, currentLon], {
+      radius: 8, color: '#2f7d4f', fillColor: '#2f7d4f', fillOpacity: 0.9
+    }).addTo(map).bindPopup('आपका current location');
+
+    document.getElementById('vehicleToggle').style.display = 'flex';
+    document.getElementById('vehicleHint').style.display = 'block';
+    document.getElementById('showRouteBtn').style.display = 'block';
+  }
+
+  function onFailFinal(err){
+    let msg = '❌ Location nahi mil paayi';
+    if(err.code === 1) msg = '❌ Location permission allow nahi ki gayi — phone settings me allow karo';
+    else if(err.code === 2) msg = '❌ Location detect nahi ho payi — GPS/network check karo';
+    else if(err.code === 3) msg = '❌ Location lene me zyada time lag gaya — bahar khuli jagah try karo ya dubara try karo';
+    showMsg('locationMsg', msg, true);
+  }
+
+  // Try precise GPS first; if that times out (common indoors), automatically
+  // retry once using faster network/WiFi-based positioning instead of just failing.
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      currentLat = pos.coords.latitude;
-      currentLon = pos.coords.longitude;
-      showMsg('locationMsg', '✅ Current location mil gayi (' + currentLat.toFixed(5) + ', ' + currentLon.toFixed(5) + ')', false);
-
-      ensureMap();
-      if(currentLocationMarker) map.removeLayer(currentLocationMarker);
-      currentLocationMarker = L.circleMarker([currentLat, currentLon], {
-        radius: 8, color: '#2f7d4f', fillColor: '#2f7d4f', fillOpacity: 0.9
-      }).addTo(map).bindPopup('आपका current location');
-
-      document.getElementById('vehicleToggle').style.display = 'flex';
-      document.getElementById('vehicleHint').style.display = 'block';
-      document.getElementById('showRouteBtn').style.display = 'block';
-    },
+    onSuccess,
     (err) => {
-      let msg = '❌ Location nahi mil paayi';
-      if(err.code === 1) msg = '❌ Location permission allow nahi ki gayi — phone settings me allow karo';
-      else if(err.code === 2) msg = '❌ Location detect nahi ho payi — GPS/network check karo';
-      else if(err.code === 3) msg = '❌ Location lene me zyada time lag gaya, dubara try karo';
-      showMsg('locationMsg', msg, true);
+      if(err.code === 3){
+        showMsg('locationMsg', '⏳ GPS slow hai, WiFi/network se try kar rahe hain...', false);
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          onFailFinal,
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
+        );
+      }else{
+        onFailFinal(err);
+      }
     },
-    { enableHighAccuracy: true, timeout: 15000 }
+    { enableHighAccuracy: true, timeout: 12000 }
   );
 });
 
